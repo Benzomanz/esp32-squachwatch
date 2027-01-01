@@ -903,6 +903,14 @@ void pollSerial() {
             Serial.println(Settings::lightShow(line + 6) ? "[light] on, solid, full brightness" : "[light] no such color");
             continue;
         }
+        if (strncasecmp(line, "VOL ", 4) == 0) {   // bench: VOL 0..100 sets the sound volume
+            int v = atoi(line + 4);
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            Settings::adjustSoundVolume((int8_t)(v - (int)Settings::soundVolume()));
+            Serial.printf("[sound] volume now %u\n", (unsigned)Settings::soundVolume());
+            continue;
+        }
         if (strcasecmp(line, "SOUND AMP HIGH") == 0) { g_consoleSound = 20; continue; }
         if (strcasecmp(line, "SOUND AMP LOW") == 0)  { g_consoleSound = 21; continue; }
         if (strncasecmp(line, "SOUND ", 6) == 0) { g_consoleSound = (int8_t)atoi(line + 6); continue; }

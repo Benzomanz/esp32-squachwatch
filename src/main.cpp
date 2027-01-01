@@ -7204,7 +7204,7 @@ void boardBatteryLine(char* out, size_t n) {
 // The SYSTEM page's BATTERY row, from the AXP173 (meowkit_board.cpp).
 void boardBatteryLine(char* out, size_t n) { MeowKit::batteryLine(out, n); }
 #endif
-#if defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(E32R28T) || defined(CYD40) || defined(ZLX_ESP32_2) || defined(WAVESHARE_C5) || (defined(CARDPUTER_ADV) && !defined(SQUACHSIM))   // SQUACHSIM: the Zero borrows the ADV's flag, not its cell
+#if defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T) || defined(CYD40) || defined(ZLX_ESP32_2) || defined(WAVESHARE_C5) || (defined(CARDPUTER_ADV) && !defined(SQUACHSIM))   // SQUACHSIM: the Zero borrows the ADV's flag, not its cell
 // The Freenove S3's battery: a 1-cell LiPo on its JST, a TP4054 charging it
 // from USB, and a 200K/200K divider from the cell to GPIO9 (ADC1, so WiFi does
 // not take it away) -- GPIO8 on the 3.5", per Freenove's battery sketch. The
@@ -7219,7 +7219,7 @@ void boardBatteryLine(char* out, size_t n) { MeowKit::batteryLine(out, n); }
 #define BOARD_BAT_ADC 4
 #elif defined(CARDPUTER_ADV)
 #define BOARD_BAT_ADC 10
-#elif defined(E32R28T) || defined(CYD40)   // the 4.0in's divider is on GPIO34 too (LCDWiki E32R40T spec)
+#elif defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T) || defined(CYD40)   // the 3.2in, the 3.5in E32R35T and the 4.0in have the divider on GPIO34 too (LCDWiki E32R32P / E32R35T / E32R40T spec)
 #define BOARD_BAT_ADC 34
 #elif defined(ZLX_ESP32_2)
 #define BOARD_BAT_ADC 1
@@ -7384,7 +7384,7 @@ static void boardBatteryPrintLog() {
 }
 #endif
 
-#if defined(E32R28T)
+#if defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T)
 static bool e32r28tBattery(uint8_t& pct, bool& charging) {
     uint32_t sumMv = 0;
     for (int i = 0; i < 8; ++i)
@@ -9081,8 +9081,10 @@ void setup() {
     twatchPowerUp();
     uiClearSetBatterySource(twatchBatteryState);
 #endif
-#if defined(E32R28T)
+#if defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T)
     Sound::begin();   // Park the active-low amplifier before the status light starts.
+#endif
+#if defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T)
     uiClearSetBatterySource(e32r28tBattery);
 #endif
 #if defined(WS_S3_35)
@@ -12090,7 +12092,7 @@ void loop() {
         }, nullptr);
     }
 #endif
-#if defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(ZLX_ESP32_2) || defined(NMTECH28) || defined(TAB5_BATTERY) || defined(WAVESHARE_C5)
+#if defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(ZLX_ESP32_2) || defined(NMTECH28) || defined(TAB5_BATTERY) || defined(WAVESHARE_C5) || defined(FREENOVE32) || defined(E32R28T) || defined(E32R35T)
     if (g_consoleBatt) { g_consoleBatt = false; boardBatteryPrintLog(); }
 #endif
 #if SQW_SPEAKER

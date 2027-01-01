@@ -34,7 +34,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <math.h>
-#if defined(E32R28T)
+#if (defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T))
 #include <driver/dac.h>
 #include <driver/gpio.h>
 #elif defined(SQW_PDM_SPEAKER)
@@ -65,7 +65,7 @@
 
 namespace Sound {
 
-#if !defined(ZLX_ESP32_2) && !defined(E32R28T)
+#if !defined(ZLX_ESP32_2) && !(defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T))
 // Board pinout. The Freenove 2.8" and 3.5" wiring differs; the 3.5" pins
 // come straight from Freenove's own 06.1_PlayMusic sketch. StickS3 has an
 // ES8311 too, on its own pins and with no separate amp-enable line (the
@@ -261,14 +261,14 @@ static const Recipe* resolve(uint8_t id, float& mul) {
     }
 }
 
-#if defined(ZLX_ESP32_2) || defined(E32R28T)
+#if defined(ZLX_ESP32_2) || (defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T))
 // Both outputs are monophonic. Share the recipe timing, queue and hunt ticks.
 static bool          s_ok     = false;
 static volatile bool s_hush   = false;
 static QueueHandle_t s_q      = nullptr;
 static TaskHandle_t  s_task   = nullptr;
 
-#if defined(E32R28T)
+#if (defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T))
 static const gpio_num_t PIN_AMP = GPIO_NUM_4;
 static bool s_ampLow = true;
 static void amp(bool on) { gpio_set_level(PIN_AMP, on != s_ampLow); }
@@ -356,7 +356,11 @@ static void playMono(uint8_t id) {
     float mul;
     const Recipe* snd = resolve(id, mul);
     const uint8_t vol = Settings::soundVolume();
-    if (!snd || vol == 0) return;
+    if (!snd || vol == 0) {
+        Serial.printf("[sound] skip id %u: recipe %s, volume %u\n", (unsigned)id, snd ? "ok" : "missing", (unsigned)vol);
+        return;
+    }
+    Serial.printf("[sound] tone id %u at volume %u\n", (unsigned)id, (unsigned)vol);
     const auto level = toneLevel(vol);
     int start[SoundKit::PARTS_MAX];
     SoundKit::layOut(*snd, start);
@@ -427,8 +431,8 @@ void begin() {
         return;
     }
     s_ok = true;
-#if defined(E32R28T)
-    Serial.println("[sound] DAC2 GPIO26, AMP GPIO4 (LOW=on), ready");
+#if (defined(E32R28T) || defined(FREENOVE32) || defined(E32R35T))
+    Serial.printf("[sound] DAC2 GPIO26, AMP GPIO4 (LOW=on), volume %u, ready\n", (unsigned)Settings::soundVolume());
 #else
     Serial.printf(
         "[sound] PWM audio ready: PWM GPIO%d, AMP_EN GPIO%d\n",

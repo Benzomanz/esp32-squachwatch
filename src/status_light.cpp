@@ -30,7 +30,7 @@
 //
 // The Waveshare ESP32-C5-Touch-LCD-2.8 has no LED at all, and its GPIO27 is
 // the codec's I2S data in: it gets nothing.
-#if defined(ESP32) && !defined(CYD35) && !defined(AWOK) && !defined(SQW_S3) && !defined(CROWPANEL7) && !defined(NM_CYD_C5) && !defined(TAB5) && !defined(M5TOUGH) && !defined(CROWPANEL28)   // the CrowPanel 2.8: GPIO4 is the screen bus's MISO; the Tough: GPIO4 is the SD card's CS, 16/17 the PSRAM
+#if defined(ESP32) && (!defined(CYD35) || defined(E32R35T)) && !defined(AWOK) && !defined(SQW_S3) && !defined(CROWPANEL7) && !defined(NM_CYD_C5) && !defined(TAB5) && !defined(M5TOUGH) && !defined(CROWPANEL28)   // the CrowPanel 2.8: GPIO4 is the screen bus's MISO; the Tough: GPIO4 is the SD card's CS, 16/17 the PSRAM
 #define STATUS_LIGHT_HW 1
 #elif defined(WAVESHARE_C5) || defined(WS_S3_35)   // WS_S3_35: no addressable LED on the Waveshare S3 3.5"
 #define STATUS_LIGHT_HW 0
@@ -54,7 +54,7 @@
 
 namespace StatusLight {
 
-#if defined(FREENOVE32) || defined(E32R28T)
+#if defined(FREENOVE32) || defined(E32R28T) || defined(E32R35T)
 // The E32R28T has the same LED and amplifier pin assignment.
 // The Freenove 3.2": its schematic puts the RGB LED on 22, 16 and 17 (common
 // anode, lit low, like the Sunton's) and GPIO4 on the audio amplifier's
