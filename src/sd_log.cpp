@@ -143,6 +143,60 @@ namespace Theater { bool reelPark() __attribute__((weak)); void reelUnpark() __a
 }
 #endif
 
+#if defined(CYD35) && defined(E32R35T)
+// E32R35T's card slot: mount it the reliable way. A card that was busy, or
+// powered moments ago, often misses the first try, so the standard speeds
+// get a few tries -- 4 MHz first, then slower -- and only a card that has
+// answered is moved up to 20 MHz (ALLEY CAT reads her picture off it every
+// frame). A card that will not hold 20 MHz stays at the speed that worked.
+static bool sdMountE32r35t(SPIClass& spi, bool early) {
+    static const uint32_t TRY_HZ[] = { 4000000, 1000000, 400000 };
+    bool mounted = false;
+    uint32_t hz = 0;
+    uint8_t attempt = 0;
+    for (; attempt < 3 && !mounted; attempt++) {
+        for (uint32_t t : TRY_HZ) {
+            SD.end();
+            delay(20);
+            if (SD.begin(SD_CS_PIN, spi, t, "/sd", SD_MAX_FILES)) { mounted = true; hz = t; break; }
+            delay(100);
+        }
+        if (!mounted) delay(200);
+    }
+    if (!mounted) return false;
+    if (attempt > 1) Serial.printf("[sd] the card answered on mount try %u\n", (unsigned)attempt);
+    if (hz < 4000000) {   // came up slow: back to the normal speed
+        SD.end(); delay(20);
+        if (SD.begin(SD_CS_PIN, spi, 4000000, "/sd", SD_MAX_FILES)) hz = 4000000;
+        else { SD.end(); delay(20); if (!SD.begin(SD_CS_PIN, spi, hz, "/sd", SD_MAX_FILES)) return false; }
+    }
+    // 20 MHz for ALLEY CAT's picture reads.
+    SD.end(); delay(20);
+    if (SD.begin(SD_CS_PIN, spi, 20000000, "/sd", SD_MAX_FILES)) {
+        if (!early && !cardKeeps()) {
+            SD.end(); delay(20);
+            if (SD.begin(SD_CS_PIN, spi, 4000000, "/sd", SD_MAX_FILES)) {
+                Serial.printf("[sd] the card lost a write at 20 MHz; at 4 it %s\n", cardKeeps() ? "keeps them" : "does too: locked?");
+            } else {
+                return false;
+            }
+        } else {
+            Serial.println("[sd] the card runs at 20 MHz");
+        }
+    } else {
+        // 20 MHz did not start: go back to the speed that did, twice.
+        bool back = false;
+        for (uint8_t k = 0; k < 2 && !back; k++) {
+            SD.end(); delay(40);
+            back = SD.begin(SD_CS_PIN, spi, hz, "/sd", SD_MAX_FILES);
+        }
+        if (!back) return false;
+        Serial.printf("[sd] the card would not run at 20 MHz; mounted at %u MHz\n", (unsigned)(hz / 1000000));
+    }
+    return true;
+}
+#endif
+
 bool SdLog::begin(bool early) {
     if (_ready) return true;
 #if defined(WT32SC01)
@@ -261,7 +315,11 @@ bool SdLog::begin(bool early) {
     // CYD35C lands here too: the same board with I2C touch, the same slot.
     static SPIClass sdSpi(HSPI);
     sdSpi.begin(18, 19, 23, SD_CS_PIN);  // SCK, MISO, MOSI, CS
+#if defined(E32R35T)
+    if (!sdMountE32r35t(sdSpi, early)) {
+#else
     if (!SD.begin(SD_CS_PIN, sdSpi, 4000000, "/sd", SD_MAX_FILES)) {
+#endif
 #elif defined(NM_CYD_C5)
     // Same shape as cyd35 above, and for the same reason: the card is on the
     // DISPLAY's SPI bus here (SCK 6, MISO 2, MOSI 7), so it gets TFT_eSPI's

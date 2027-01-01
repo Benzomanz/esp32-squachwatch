@@ -3070,8 +3070,14 @@ static void drawPets(TFT_eSPI& t, uint32_t now, int w, int h, int bandTop, int p
     if (buf && L.getColorDepth() == 8) {
         typedef uint32_t __attribute__((may_alias)) Four;
         const uint8_t key = PET_KEY8; const uint32_t key4 = key * 0x01010101u;
+        const int bandTopL = DrawBand::first() / 2, bandBotL = (DrawBand::last() + 1) / 2;   // layer rows this pass can paint
+        const bool banded = bandBotL < lh || bandTopL > 0;
         int a = lh, b = 0;
         for (int y = 0; y < lh; y++) {
+            // The layer is cleared and redrawn each pass, so a pass only
+            // has to read the rows its band covers: the other half belongs
+            // to the other pass and is done there.
+            if (banded && (y < bandTopL || y >= bandBotL)) continue;
             const uint8_t* const row = buf + (size_t)y * lw;
             int x = 0;
             while (x < lw) {
@@ -4911,7 +4917,9 @@ void uiClearTick(TFT_eSPI& t, uint32_t now, const DetectionEngine& eng, bool adv
     int w = t.width();
     int h = t.height();
     // This boot's only: the rows the black box brought back were last boot's.
-    {
+    // Once a frame: on the two-band board the frame is drawn in two passes and
+    // the second one would count the same rows again.
+    if (advance) {
         uint8_t n = 0;
         for (uint8_t i = 0; i < eng.logCount(); i++) {
             const Detection* d = eng.logAt(i);

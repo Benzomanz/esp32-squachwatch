@@ -58,6 +58,9 @@ inline bool has(int y0, int y1) { return y1 > g_y0 && y0 < g_y1; }
 // steps an animation has to run whole, or the two passes disagree.
 inline int top(int y) { return y < g_y0 ? g_y0 : y; }
 inline int bot(int y) { return y > g_y1 ? g_y1 : y; }
+// The band's own edges, for a loop that walks something laid out in panel rows.
+inline int first() { return g_y0; }
+inline int last()  { return g_y1; }
 
 #else
 
@@ -66,6 +69,8 @@ inline void all()         {}
 inline bool has(int, int) { return true; }
 inline int  top(int y)    { return y; }
 inline int  bot(int y)    { return y; }
+inline int  first()       { return 0; }
+inline int  last()        { return 32767; }
 inline void setEnabled(bool) {}
 inline bool enabled()        { return false; }
 

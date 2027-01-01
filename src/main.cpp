@@ -13577,6 +13577,23 @@ void loop() {
             // same frame it becomes due, rather than after one frame of
             // CLEAR flashing up behind it.
             if (maybeEnterOutfitUnlock()) break;
+            // Everything drawn over the main scene. On the 3.5" these go into
+            // the band sprite with the picture: drawn straight on the panel
+            // (as they used to be, after the push) each one erased and redrew
+            // its own box every frame -- a flicker -- and the push never knew
+            // the panel had changed underneath it, so its tile record was
+            // wrong until the safety net caught up.
+            auto drawClearOverlays = [&](TFT_eSPI& t) {
+                if (s_listenAt && now - s_listenAt < 5000)
+                    uiListenRow(t, now, wifiHeardAt(), bleHeardAt(), Theme::computeButtonBar(tft.width(), tft.height()).y - 4);
+                if (!s_scanPickerOpen) PoliceCard::strip(t, now, false);
+                Theme::drawToast(t, now);
+                if (uiZoneCardWanted()) uiZoneCardDraw(t, now);
+                else if (December::cardWanted(now)) December::cardDraw(t, now);
+#if CROWD_BENCH
+                if (CrowdBench::active()) CrowdBench::drawOver(t, now);
+#endif
+            };
 #if defined(CYD35)
             if (frameBufferOk) {
                 // Two passes through the half-height `frame` sprite
@@ -13592,12 +13609,14 @@ void loop() {
                 DrawBand::set(0, halfH);
                 frame.setViewport(0, 0, tft.width(), tft.height(), true);
                 uiClearTick(frame, now, engine, true, s_scanPickerOpen);
+                drawClearOverlays(frame);
                 s_bandUs[0] = micros() - tBand;
                 pushFrame(0, 0);
                 tBand = micros();
                 DrawBand::set(halfH, tft.height());
                 frame.setViewport(0, -halfH, tft.width(), tft.height(), true);
                 uiClearTick(frame, now, engine, false, s_scanPickerOpen);
+                drawClearOverlays(frame);
                 s_bandUs[1] = micros() - tBand;
                 pushFrame(0, halfH);
                 DrawBand::all();
@@ -13607,6 +13626,7 @@ void loop() {
                 // reallocate `frame` (see loop()) -- same direct-to-tft
                 // path this board already uses for every other screen.
                 uiClearTick(tft, now, engine, true, s_scanPickerOpen);
+                drawClearOverlays(tft);
             }
 #elif defined(CARDPUTER_ADV)
             uiClearInfoOnly(extHome);
@@ -13618,16 +13638,25 @@ void loop() {
             FrameProf::lap(FrameProf::CHROME);
             // Toasts on the main screen too. They were only drawn on LOG and
             // NEARBY, so SNOOZED and READ, both raised on the way here or while
-            // here, went unseen.
-            if (s_listenAt && now - s_listenAt < 5000)
-                uiListenRow(*canvas, now, wifiHeardAt(), bleHeardAt(), Theme::computeButtonBar(tft.width(), tft.height()).y - 4);
-            if (!s_scanPickerOpen) PoliceCard::strip(*canvas, now, false);
-            Theme::drawToast(*canvas, now);
+            // here, went unseen. On the 3.5" they are already in the picture
+            // (drawClearOverlays above), so only the boards that draw straight
+            // into a full frame sprite put them down here.
+#if defined(CYD35)
+            constexpr bool overlaysDirect = false;
+#else
+            constexpr bool overlaysDirect = true;
+#endif
+            if (overlaysDirect) {
+                if (s_listenAt && now - s_listenAt < 5000)
+                    uiListenRow(*canvas, now, wifiHeardAt(), bleHeardAt(), Theme::computeButtonBar(tft.width(), tft.height()).y - 4);
+                if (!s_scanPickerOpen) PoliceCard::strip(*canvas, now, false);
+                Theme::drawToast(*canvas, now);
+            }
             // The clock is set and no zone was ever picked: the card, over
             // everything, until THIS IS RIGHT. A tap on it is the card's; a
             // tap beside it is the main screen's, so he can still be poked.
             if (uiZoneCardWanted()) {
-                uiZoneCardDraw(*canvas, now);
+                if (overlaysDirect) uiZoneCardDraw(*canvas, now);
                 Squachy::newsTipLater();   // one question at a time
                 if (touchJustDown && (now - lastTouch) > TOUCH_DEBOUNCE_MS) {
                     const ZoneHit zh = uiZoneCardHit(tp.x, tp.y, tft.width(), tft.height());
@@ -13642,7 +13671,7 @@ void loop() {
             } else if (December::cardWanted(now)) {
                 // December's first day on: HOLIDAY MODE, KEEP IT or TURN OFF,
                 // once a year (december.h). Taps beside it are the screen's.
-                December::cardDraw(*canvas, now);
+                if (overlaysDirect) December::cardDraw(*canvas, now);
                 Squachy::newsTipLater();
                 if (touchJustDown && (now - lastTouch) > TOUCH_DEBOUNCE_MS) {
                     const December::CardHit dh = December::cardHit(tp.x, tp.y, tft.width(), tft.height());
@@ -13658,7 +13687,7 @@ void loop() {
             // over everything, a tap moves it on, and nothing else on this
             // screen -- alerts included -- interrupts it while it runs.
             if (CrowdBench::active()) {
-                CrowdBench::drawOver(*canvas, now);
+                if (overlaysDirect) CrowdBench::drawOver(*canvas, now);
                 if (touchJustDown && (now - lastTouch) > TOUCH_DEBOUNCE_MS) {
                     lastTouch = now;
                     CrowdBench::tap();

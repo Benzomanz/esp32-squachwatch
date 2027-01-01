@@ -224,9 +224,17 @@ struct Dst {
     TFT_eSPI* t = nullptr;
     uint8_t*  fb = nullptr;
     int w = 0;
+    // The screen rows and columns this pass may write: the whole screen on a
+    // plain frame buffer, or one half-height band on the 3.5" CYD (CYD35).
+    int y0 = 0, y1 = 0, x0 = 0, x1 = 0;
+    inline uint8_t* row(int y) const { return fb + (size_t)y * w; }
     inline void put(int x, int y, uint8_t v) {
-        if (fb) fb[(size_t)y * w + x] = v;
-        else    t->drawPixel(x, y, c565(v));
+        if (fb) {
+            if (y < y0 || y >= y1 || x < x0 || x >= x1) return;
+            fb[(size_t)y * w + x] = v;
+        } else {
+            t->drawPixel(x, y, c565(v));
+        }
     }
 };
 
@@ -248,17 +256,39 @@ bool target(TFT_eSPI& t, Dst& d) {
 #endif
     d.t = &t;
     d.w = t.width();
+    d.y0 = 0; d.y1 = t.height();
+    d.x0 = 0; d.x1 = d.w;
 #if defined(ARDUINO_ARCH_ESP32)
     // Bytes straight into the buffer only when this IS the 8-bit screen
     // buffer; anything else (the panel itself, after a failed allocation)
     // is not drawn at all. Pixel by pixel to the panel would be far too slow.
     FastSprite* s = g_frameSprite;
     if (!s || (TFT_eSPI*)s != &t || !frameBufferOk || s->getColorDepth() != 8 || !s->buf() ||
-        s->bufW() != t.width() || s->bufH() != t.height()) return false;
-    d.fb = s->buf();
-    d.w  = s->bufW();
+        s->bufW() != t.width()) return false;
+    if (s->bufH() == t.height()) {
+        d.fb = s->buf();
+        d.w  = s->bufW();
+        return true;
+    }
+#if defined(CYD35)
+    // The 3.5" CYD's frame is one half-height band (480x160 under a 480x320
+    // viewport): write only the rows and columns this pass can see.
+    {
+        int32_t top, end, xa, xb;
+        uint8_t* base = s->rowsForWrite(top, end, xa, xb);
+        if (!base || end <= top || xb <= xa) return false;
+        d.fb = base;
+        d.w  = s->bufW();
+        d.y0 = (int)top; d.y1 = (int)end;
+        d.x0 = (int)xa;  d.x1 = (int)xb;
+        return true;
+    }
+#else
+    return false;
 #endif
+#else
     return true;
+#endif
 }
 
 // A card pulled out mid-run reads as failures from here on. A few in a row
@@ -421,11 +451,16 @@ bool paint(TFT_eSPI& t, uint8_t f, int feetX, int feetY, int size, bool mirror,
                 const int pos = mirror ? FR - 1 - i : i;
                 int x0 = l + sc(pos), x1 = l + sc(pos + 1);
                 if (x1 <= x0) continue;
-                if (x0 < 0) x0 = 0;
-                if (x1 > d.w) x1 = d.w;
-                const uint8_t c = lut ? lut[v] : v;
-                for (int y = y0 < yTop ? yTop : y0; y < y1 && y < yBottom; y++)
-                    for (int x = x0; x < x1; x++) d.put(x, y, c);
+                { const int xa = d.x0 > 0 ? d.x0 : 0, xb = d.x1 < d.w ? d.x1 : d.w;
+                  if (x0 < xa) x0 = xa;
+                  if (x1 > xb) x1 = xb; }
+                if (x1 <= x0) continue;
+                const uint8_t vc = lut ? lut[v] : v;
+                int ya = y0 < yTop ? yTop : y0, yb = y1 < yBottom ? y1 : yBottom;
+                if (ya < d.y0) ya = d.y0;
+                if (yb > d.y1) yb = d.y1;
+                for (int y = ya; y < yb; y++)
+                    for (int x = x0; x < x1; x++) d.put(x, y, vc);
             }
         }
     }
@@ -450,6 +485,11 @@ bool drawScene(TFT_eSPI& t, int yTop, int yBottom, int floor) {
         return r >= BG_H ? BG_H - 1 : r;
     };
     if (yBottom > t.height()) yBottom = t.height();
+    // Only the rows of the screen this pass owns (all of them on a plain
+    // frame buffer, one band of the 3.5" CYD's two).
+    const int wy0 = yTop > d.y0 ? yTop : d.y0;
+    const int wy1 = yBottom < d.y1 ? yBottom : d.y1;
+    if (wy1 <= wy0) return true;
     const uint8_t* lut = dimLut();
 #if defined(ARDUINO_ARCH_ESP32)
     const bool card = !s_ram;      // out of memory it needs no bus, and the last frame may still be going out on it
@@ -467,23 +507,40 @@ bool drawScene(TFT_eSPI& t, int yTop, int yBottom, int floor) {
             for (int x = 0; x < d.w && x < 640; x++) s_col[x] = (uint16_t)(x * BG_W / d.w);
             s_colW = d.w;
         }
-        uint8_t line[BG_W];
-        int have = -1;
-        for (int y = yTop; y < yBottom && ok; y++) {
+        // Rows of her picture, read a few at a time: the card's cost here is
+        // mostly per read, so one 8-row read beats eight 1-row reads.
+        static const int CH = 8;
+        static uint8_t chunk[CH * BG_W];
+        int chunkBase = -1, prevR = -1;
+        const uint8_t* line = nullptr;
+        const int xa = d.x0 > 0 ? d.x0 : 0, xb = d.x1 < d.w ? d.x1 : d.w;
+        for (int y = wy0; y < wy1 && ok; y++) {
             const int r = artRow(y);
-            if (r != have) { ok = srcRead(s_bgOff + (uint32_t)r * BG_W, line, BG_W); have = r; }
-            if (!ok) break;
+            if (r != prevR) {
+                if (chunkBase < 0 || r < chunkBase || r >= chunkBase + CH) {
+                    chunkBase = (prevR >= 0 && r < prevR) ? (r - CH + 1 > 0 ? r - CH + 1 : 0) : r;
+                    int rows = BG_H - chunkBase; if (rows > CH) rows = CH;
+                    ok = srcRead(s_bgOff + (uint32_t)chunkBase * BG_W, chunk, (size_t)rows * BG_W);
+                    if (!ok) break;
+                }
+                line = chunk + (r - chunkBase) * BG_W;
+                prevR = r;
+            }
             if (d.fb) {
-                uint8_t* p = d.fb + (size_t)y * d.w;
-                for (int x = 0; x < d.w; x++) { const uint8_t v = line[s_col[x]]; p[x] = lut ? lut[v] : v; }
+                uint8_t* p = d.row(y);
+                // The dim lookup is the same for the whole frame: keep it out
+                // of the pixel loop rather than testing it 480 times a row.
+                if (lut) for (int x = xa; x < xb; x++) p[x] = lut[line[s_col[x]]];
+                else     for (int x = xa; x < xb; x++) p[x] = line[s_col[x]];
             } else {
-                for (int x = 0; x < d.w; x++) { const uint8_t v = line[s_col[x]]; d.put(x, y, lut ? lut[v] : v); }
+                if (lut) for (int x = xa; x < xb; x++) d.put(x, y, lut[line[s_col[x]]]);
+                else     for (int x = xa; x < xb; x++) d.put(x, y, line[s_col[x]]);
             }
         }
     } else
 #endif
 #if defined(ARDUINO_ARCH_ESP32)
-    if (ok && yTop == 0) {
+    if (ok && d.fb && d.w == BG_W && d.y0 == 0 && d.y1 >= t.height() && yTop == 0) {
         // The whole picture in one read into the top of the buffer, then
         // spread over the band in place: downward from the bottom when the
         // floor is lower than 192 (a source row is never above where it
@@ -515,9 +572,10 @@ bool drawScene(TFT_eSPI& t, int yTop, int yBottom, int floor) {
 #endif
     if (ok) {
         uint8_t line[BG_W];
-        for (int y = yTop; y < yBottom && ok; y++) {
+        const int xa = d.x0 > 0 ? d.x0 : 0, xb = d.x1 < BG_W ? d.x1 : BG_W;
+        for (int y = wy0; y < wy1 && ok; y++) {
             ok = srcRead(s_bgOff + (uint32_t)artRow(y) * BG_W, line, BG_W);
-            for (int x = 0; ok && x < BG_W; x++) d.put(x, y, lut ? lut[line[x]] : line[x]);
+            for (int x = xa; ok && x < xb; x++) d.put(x, y, lut ? lut[line[x]] : line[x]);
         }
     }
 #if defined(ARDUINO_ARCH_ESP32)

@@ -41,7 +41,7 @@ class TFT_eSPI;
 #elif (defined(CYD) && !defined(CYD35) && !defined(WS_C5_35) && !defined(WAVESHARE_C5) && \
        !defined(CROWPANEL7) && !defined(AWOK)) || \
       defined(TDECK_PLUS) || defined(WIO_TRACKER_L2_PRO) || defined(MEOWKIT) || defined(NMTECH28) || defined(CORES3) || defined(WS_S3_AMOLED175) || defined(M5TOUGH) || defined(FREENOVE_S3) || \
-      defined(FREENOVE_S3_35)
+      defined(FREENOVE_S3_35) || defined(E32R35T)
   #define SQW_ART_PACK 1
 #endif
 #ifndef SQW_ART_PACK
@@ -50,7 +50,7 @@ class TFT_eSPI;
 // Her alley at 1.5x on a 480x320 (fits() below): only the Freenove 3.5in
 // and the emulator carry that code; every other board is 320x240 and keeps
 // the bytes.
-#if !defined(ARDUINO_ARCH_ESP32) || defined(FREENOVE_S3_35) || (defined(TAB5) && !defined(CROWPANEL_P4))
+#if !defined(ARDUINO_ARCH_ESP32) || defined(FREENOVE_S3_35) || defined(E32R35T) || (defined(TAB5) && !defined(CROWPANEL_P4))
   #define SQW_ALLEY_BIG 1
 #else
   #define SQW_ALLEY_BIG 0
