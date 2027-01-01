@@ -12,6 +12,9 @@
 // picture is never held in memory: every frame reads it from the card straight
 // into the screen buffer (61,440 bytes, 38 ms at 20 MHz, measured on the soak
 // board 2026-12-05), then the cat is drawn over it and Squachy over both.
+// The E32R35T is the exception: its picture is carried in the app's flash
+// (packs/alleycat/alley_bg.bin, embedded by platformio.ini), read in place,
+// so its background no longer reads the card every frame.
 //
 // A board with PSRAM reads the whole pack into it once, when the card is
 // mounted, and draws from there: no card traffic per frame, so a card on a

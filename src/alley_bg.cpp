@@ -91,6 +91,14 @@ uint32_t srcSize() {
 // of its flash, read in place, so ALLEY CAT needs no card and no shelf.
 bool s_builtIn = false;
 #endif
+#if defined(E32R35T)
+// The E32R35T carries just her picture (61,440 bytes = 320x192, cut out of
+// ALLEYCAT.PAK at its background offset, see platformio.ini): read in place
+// from the app's flash instead of from the card every frame. The cat frames
+// and her words still come from the pack on the card.
+extern const uint8_t s_pic_start[] asm("_binary_packs_alleycat_alley_bg_bin_start");
+extern const uint8_t s_pic_end[]   asm("_binary_packs_alleycat_alley_bg_bin_end");
+#endif
 void ramFree() {
 #if defined(TAB5) && !defined(CROWPANEL_P4)
     if (s_ram && !s_builtIn) heap_caps_free(s_ram);
@@ -491,11 +499,19 @@ bool drawScene(TFT_eSPI& t, int yTop, int yBottom, int floor) {
     const int wy1 = yBottom < d.y1 ? yBottom : d.y1;
     if (wy1 <= wy0) return true;
     const uint8_t* lut = dimLut();
+#if defined(E32R35T) && SQW_ALLEY_BIG
+    // Her picture in the board's own flash, when this is the 480-wide scaled
+    // path it was cut for. No card read, and no SD bus to hold.
+    const uint8_t* pic = (d.w != BG_W && (uint32_t)(s_pic_end - s_pic_start) >= (uint32_t)BG_W * BG_H)
+                           ? s_pic_start : nullptr;
+#else
+    const uint8_t* pic = nullptr;
+#endif
 #if defined(ARDUINO_ARCH_ESP32)
-    const bool card = !s_ram;      // out of memory it needs no bus, and the last frame may still be going out on it
+    const bool card = !s_ram && !pic;      // out of memory it needs no bus, and the last frame may still be going out on it
     if (card) FramePush::busLock();
 #endif
-    bool ok = srcOpen();
+    bool ok = pic ? true : srcOpen();
 #if SQW_ALLEY_BIG
     if (ok && d.w != BG_W) {
         // 480x320: every one of her pixels 1 or 2 columns wide (1.5x), each
@@ -517,13 +533,17 @@ bool drawScene(TFT_eSPI& t, int yTop, int yBottom, int floor) {
         for (int y = wy0; y < wy1 && ok; y++) {
             const int r = artRow(y);
             if (r != prevR) {
-                if (chunkBase < 0 || r < chunkBase || r >= chunkBase + CH) {
-                    chunkBase = (prevR >= 0 && r < prevR) ? (r - CH + 1 > 0 ? r - CH + 1 : 0) : r;
-                    int rows = BG_H - chunkBase; if (rows > CH) rows = CH;
-                    ok = srcRead(s_bgOff + (uint32_t)chunkBase * BG_W, chunk, (size_t)rows * BG_W);
-                    if (!ok) break;
+                if (pic) {
+                    line = pic + (size_t)r * BG_W;
+                } else {
+                    if (chunkBase < 0 || r < chunkBase || r >= chunkBase + CH) {
+                        chunkBase = (prevR >= 0 && r < prevR) ? (r - CH + 1 > 0 ? r - CH + 1 : 0) : r;
+                        int rows = BG_H - chunkBase; if (rows > CH) rows = CH;
+                        ok = srcRead(s_bgOff + (uint32_t)chunkBase * BG_W, chunk, (size_t)rows * BG_W);
+                        if (!ok) break;
+                    }
+                    line = chunk + (r - chunkBase) * BG_W;
                 }
-                line = chunk + (r - chunkBase) * BG_W;
                 prevR = r;
             }
             if (d.fb) {
