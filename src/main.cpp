@@ -12093,7 +12093,13 @@ void loop() {
     }
 #endif
 #if defined(FREENOVE_S3) || defined(FREENOVE_S3_35) || defined(WIO_TRACKER_L2_PRO) || defined(ZLX_ESP32_2) || defined(NMTECH28) || defined(TAB5_BATTERY) || defined(WAVESHARE_C5) || defined(FREENOVE32) || defined(E32R28T) || defined(E32R35T)
-    if (g_consoleBatt) { g_consoleBatt = false; boardBatteryPrintLog(); }
+    if (g_consoleBatt) {
+        g_consoleBatt = false;
+#if defined(FREENOVE32) || defined(E32R28T) || defined(E32R35T)
+        { char b[24]; boardBatteryLine(b, sizeof b); Serial.printf("[batt] now %s\n", b); }
+#endif
+        boardBatteryPrintLog();
+    }
 #endif
 #if SQW_SPEAKER
     // The speaker's housekeeping: hushed while the saver has the screen
